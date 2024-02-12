@@ -9,7 +9,7 @@ import { EXP_SCALE } from "@venusprotocol/solidity-utilities/contracts/constants
 /**
  * @title StkBNBOracle
  * @author Venus
- * @notice This oracle fetches the price of BNBx asset
+ * @notice This oracle fetches the price of stkBNB asset
  */
 contract StkBNBOracle is OracleInterface {
     /// @notice Address of StakePool
@@ -47,12 +47,13 @@ contract StkBNBOracle is OracleInterface {
         if (asset != stkBNB) revert("wrong stkBNB address");
 
         // get BNB amount for 1 stkBNB scaled by 1e18
-        IPStakePool.Data memory BNBAmount = STAKE_POOL.exchangeRate();
+        IPStakePool.Data memory exchangeRateData = STAKE_POOL.exchangeRate();
+        uint256 BNBAmount = (exchangeRateData.totalWei * EXP_SCALE) / exchangeRateData.poolTokenSupply;
 
         // price is scaled 1e18 (oracle returns 36 - asset decimal scale)
         uint256 bnbUSDPrice = RESILIENT_ORACLE.getPrice(NATIVE_TOKEN_ADDR);
 
         // BNBAmount (for 1 stkBNB) * bnbUSDPrice / 1e18
-        return (BNBAmount.totalWei * bnbUSDPrice) / EXP_SCALE;
+        return (BNBAmount * bnbUSDPrice) / EXP_SCALE;
     }
 }
