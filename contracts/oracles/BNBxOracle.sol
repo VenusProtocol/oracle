@@ -18,7 +18,7 @@ contract BNBxOracle is OracleInterface {
 
     /// @notice Address of BNBx
     /// @custom:oz-upgrades-unsafe-allow state-variable-immutable
-    address public immutable BNBX;
+    address public immutable BNBx;
 
     /// @notice Address of Resilient Oracle
     /// @custom:oz-upgrades-unsafe-allow state-variable-immutable
@@ -34,7 +34,7 @@ contract BNBxOracle is OracleInterface {
         ensureNonzeroAddress(bnbx);
         ensureNonzeroAddress(resilientOracleAddress);
         STAKE_MANAGER = IStaderStakerManager(stakeManager);
-        BNBX = bnbx;
+        BNBx = bnbx;
         RESILIENT_ORACLE = OracleInterface(resilientOracleAddress);
     }
 
@@ -44,7 +44,7 @@ contract BNBxOracle is OracleInterface {
      * @return price Price in USD scaled by 1e18
      */
     function getPrice(address asset) public view returns (uint256) {
-        if (asset != BNBX) revert("wrong BNBx address");
+        if (asset != BNBx) revert("wrong BNBx address");
 
         // get BNB amount for 1 BNBx scaled by 1e18
         uint256 BNBAmount = STAKE_MANAGER.convertBnbXToBnb(1 ether);
