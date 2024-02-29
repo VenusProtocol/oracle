@@ -19,15 +19,14 @@ contract AnkrBNBOracle is LiquidStakedTokenOracle {
     constructor(
         address _ankrBNB, 
         address _bnb,
-        address _resilientOracleAddress
-    ) LiquidStakedTokenOracle(_ankrBNB, _bnb, _resilientOracleAddress) {}
+        address _resilientOracle
+    ) LiquidStakedTokenOracle(_ankrBNB, _bnb, _resilientOracle) {}
 
     /**
-     * @notice Fetches the amount of BNB for ankrBNB
-     * @param liquidStakedAmount Amount of ankrBNB
-     * @return price The amount of BNB for ankrBNB 
+     * @notice Fetches the amount of BNB for 1 ankrBNB
+     * @return amount The amount of BNB for ankrBNB 
      */
-    function getUnderlyingAmount(uint256 liquidStakedAmount) internal view override returns (uint256) {
-        return IAnkrBNB(LIQUID_STAKED_TOKEN).sharesToBonds(liquidStakedAmount);
+    function getUnderlyingAmount() internal view override returns (uint256) {
+        return IAnkrBNB(LIQUID_STAKED_TOKEN).sharesToBonds(1 ether);
     }
 }
