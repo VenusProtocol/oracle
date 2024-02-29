@@ -20,17 +20,17 @@ contract SFraxETHOracle is WrappedLiquidStakedTokenOracle {
         address _eth,
         address _fraxETH,
         address _sfraxETH,
-        address _resilientOracleAddress,
+        address _resilientOracle,
         bool _assumeEquivalence
     ) WrappedLiquidStakedTokenOracle(
         _eth,
         _fraxETH,
         _sfraxETH,
-        _resilientOracleAddress,
+        _resilientOracle,
         _assumeEquivalence
     ) {}
 
-     /**
+    /**
      * @notice Gets the fraxETH for 1 sfrxETH
      * @return amount Amount of fraxETH
      */
