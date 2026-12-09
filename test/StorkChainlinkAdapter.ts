@@ -12,8 +12,9 @@ import { getTime } from "./utils/time";
 
 const PRICE_ID = ethers.utils.id("SUSNUSD_RR_NOON");
 const VALUE = parseUnits("1.236497006", 18);
-// Below Stork's 1-hour limit, so every age these tests feed the ChainlinkOracle is one a real Stork read can return
-const MAX_STALE_PERIOD = 1800;
+// What VIP-683 set for sUSN: the hourly push plus 5 minutes. The adapter skips Stork's own 1-hour limit, so this is the
+// only age check.
+const MAX_STALE_PERIOD = 3900;
 
 const toNs = (seconds: number) => BigNumber.from(seconds).mul(1e9);
 
@@ -22,7 +23,7 @@ describe("StorkChainlinkAdapter", () => {
   let adapter: StorkChainlinkAdapter;
 
   const setStorkValue = (timestampNs: BigNumber, quantizedValue: BigNumber = VALUE) =>
-    stork.getTemporalNumericValueV1.returns({ timestampNs, quantizedValue });
+    stork.getTemporalNumericValueUnsafeV1.returns({ timestampNs, quantizedValue });
 
   beforeEach(async () => {
     stork = await smock.fake<IStork>("IStork");
@@ -38,7 +39,7 @@ describe("StorkChainlinkAdapter", () => {
     });
 
     it("reverts when Stork has no value for the feed ID", async () => {
-      stork.getTemporalNumericValueV1.reverts();
+      stork.getTemporalNumericValueUnsafeV1.reverts();
       const factory = await ethers.getContractFactory("StorkChainlinkAdapter");
       await expect(factory.deploy(stork.address, PRICE_ID)).to.be.reverted;
     });
@@ -96,9 +97,9 @@ describe("StorkChainlinkAdapter", () => {
       await expect(chainlinkOracle.getPrice(asset)).to.be.revertedWith("chainlink price expired");
     });
 
-    // The fake can only revert with a string; the fork test checks the real `StaleValue()` from Stork.
-    it("stops pricing when Stork rejects the value, passing its revert through", async () => {
-      stork.getTemporalNumericValueV1.reverts("stork rejected the value");
+    // The fake can only revert with a string; the fork test checks the real `NotFound()` from Stork.
+    it("stops pricing when Stork rejects the read, passing its revert through", async () => {
+      stork.getTemporalNumericValueUnsafeV1.reverts("stork rejected the value");
       await expect(chainlinkOracle.getPrice(asset)).to.be.revertedWith("stork rejected the value");
     });
   });
