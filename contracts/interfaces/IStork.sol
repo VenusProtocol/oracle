@@ -9,5 +9,6 @@ interface IStork {
         int192 quantizedValue;
     }
 
-    function getTemporalNumericValueV1(bytes32 id) external view returns (TemporalNumericValue memory value);
+    /// @notice Latest value of a feed, whatever its age. Reverts with `NotFound()` for an ID that was never pushed.
+    function getTemporalNumericValueUnsafeV1(bytes32 id) external view returns (TemporalNumericValue memory value);
 }

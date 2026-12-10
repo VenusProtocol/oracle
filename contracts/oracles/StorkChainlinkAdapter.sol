@@ -10,10 +10,9 @@ import { IStork } from "../interfaces/IStork.sol";
  * @dev Stork stores the update time in nanoseconds. The ChainlinkOracle compares `updatedAt` with `block.timestamp`,
  *      so it is reported here in seconds; in nanoseconds every read reverts with "updatedAt exceeds block time".
  *
- *      The value is read through Stork's own age check, which reverts once the value is older than Stork's
- *      `validTimePeriodSeconds` (1 hour on BNB Chain). An hourly feed can pass that age shortly before a push lands,
- *      and every price read reverts until it does. A `maxStalePeriod` on the ChainlinkOracle only binds when it is
- *      set below Stork's limit.
+ *      The value is read without Stork's own age check, so the ChainlinkOracle's `maxStalePeriod` alone decides when
+ *      it is too old. Stork's check (`validTimePeriodSeconds`, 1 hour on BNB Chain, set by Stork's owner) rejects an
+ *      hourly feed for the few seconds before every push lands, and every price read would revert until it does.
  */
 contract StorkChainlinkAdapter {
     /// @notice Stork contract that stores the feed
@@ -27,9 +26,9 @@ contract StorkChainlinkAdapter {
      * @param priceId Stork ID of the feed
      */
     constructor(IStork stork, bytes32 priceId) {
-        // Reverts for a zero address, a non-Stork contract, an ID that was never pushed or a value older than
-        // Stork's age limit, so a bad feed fails at deploy instead of on the first price read.
-        stork.getTemporalNumericValueV1(priceId);
+        // Reverts for a zero address, a non-Stork contract or an ID that was never pushed, so a bad feed fails at
+        // deploy instead of on the first price read.
+        stork.getTemporalNumericValueUnsafeV1(priceId);
 
         STORK = stork;
         PRICE_ID = priceId;
@@ -49,7 +48,7 @@ contract StorkChainlinkAdapter {
         view
         returns (uint80 roundId, int256 answer, uint256 startedAt, uint256 updatedAt, uint80 answeredInRound)
     {
-        IStork.TemporalNumericValue memory value = STORK.getTemporalNumericValueV1(PRICE_ID);
+        IStork.TemporalNumericValue memory value = STORK.getTemporalNumericValueUnsafeV1(PRICE_ID);
         updatedAt = value.timestampNs / 1e9;
         return (uint80(updatedAt), value.quantizedValue, updatedAt, updatedAt, uint80(updatedAt));
     }
