@@ -10,6 +10,7 @@ using ChainlinkOracle as chainlink;
 
 methods {
     function PRICE_ID() external returns (bytes32) envfree;
+    function STORK() external returns (address) envfree;
     function _.getTemporalNumericValueUnsafeV1(bytes32 id) external => storkValueCVL(id) expect IStork.TemporalNumericValue;
     function _.latestRoundData() external => DISPATCHER(true);
     function _.decimals() external => DISPATCHER(true);
@@ -35,6 +36,8 @@ definition NATIVE() returns address = 0xbBbBBBBbbBBBbbbBbbBbbbbBBbBbbbbBbBbbBBbB
 
 /// `latestRoundData` returns the Stork value with the Stork time in whole seconds, and reverts only for a missing ID
 rule latestRoundDataPassesStorkValue(env e) {
+    // The constructor reads Stork, so it is a deployed contract
+    require nativeCodesize[STORK()] > 0;
     bytes32 id = PRICE_ID();
     mathint seconds = storkTimestampNsG[id] / 10^9;
 
@@ -61,6 +64,8 @@ rule latestRoundDataPassesStorkValueSatisfy(env e) {
 /// ID, a nonpositive value, or a Stork time in the future or older than `maxStalePeriod`; otherwise it returns the
 /// value unchanged (18 decimals on both sides)
 rule chainlinkAppliesStalenessAndSignToStorkValue(env e) {
+    // The constructor reads Stork, so it is a deployed contract
+    require nativeCodesize[STORK()] > 0;
     // `getPrice` is a view called without value by the protocol
     require e.msg.value == 0;
     // Only the feed path is under test

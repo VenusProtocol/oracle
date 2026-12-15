@@ -34,6 +34,45 @@ rule tokenConfigSetIsCompleteSatisfy(env e, ChainlinkOracle.TokenConfig config) 
     satisfy currentContract.tokenConfigs[config.asset].asset != 0;
 }
 
+/// A successful `setTokenConfig` stores the asset, feed and stale period exactly as given
+rule setTokenConfigStoresEveryField(env e, ChainlinkOracle.TokenConfig config) {
+    setTokenConfig(e, config);
+
+    assert currentContract.tokenConfigs[config.asset].asset == config.asset;
+    assert currentContract.tokenConfigs[config.asset].feed == config.feed;
+    assert currentContract.tokenConfigs[config.asset].maxStalePeriod == config.maxStalePeriod;
+}
+
+/// Replaces the feed and stale period of an asset that already has a config
+rule setTokenConfigStoresEveryFieldSatisfy(env e, ChainlinkOracle.TokenConfig config) {
+    address feed0 = currentContract.tokenConfigs[config.asset].feed;
+    uint256 stale0 = currentContract.tokenConfigs[config.asset].maxStalePeriod;
+    setTokenConfig(e, config);
+    satisfy feed0 != 0 && stale0 != 0
+        && currentContract.tokenConfigs[config.asset].feed != feed0
+        && currentContract.tokenConfigs[config.asset].maxStalePeriod != stale0;
+}
+
+function storedMatches(ChainlinkOracle.TokenConfig config) returns bool {
+    return currentContract.tokenConfigs[config.asset].asset == config.asset
+        && currentContract.tokenConfigs[config.asset].feed == config.feed
+        && currentContract.tokenConfigs[config.asset].maxStalePeriod == config.maxStalePeriod;
+}
+
+/// A `setTokenConfigs` call with two entries stores both in full. If both name the same asset, the second one stays
+rule setTokenConfigsStoresEveryEntry(env e, ChainlinkOracle.TokenConfig[] configs) {
+    require configs.length == 2; // two entries show that the loop reaches each one and that order matters
+    setTokenConfigs(e, configs);
+    assert storedMatches(configs[1]);
+    assert configs[0].asset != configs[1].asset => storedMatches(configs[0]);
+}
+
+rule setTokenConfigsStoresEveryEntrySatisfy(env e, ChainlinkOracle.TokenConfig[] configs) {
+    require configs.length == 2;
+    setTokenConfigs(e, configs);
+    satisfy configs[0].asset != configs[1].asset && configs[0].feed != configs[1].feed;
+}
+
 /// A set direct price is scaled by 10 ** (18 - decimals) and returned without reading the feed
 rule directPriceScaledWithoutStalenessCheck(env e, address asset) {
     uint256 direct = prices(asset);
@@ -99,6 +138,10 @@ rule getPriceRevertConditions(env e, address asset) {
     uint256 direct = prices(asset);
     address cfgAsset = currentContract.tokenConfigs[asset].asset;
     address feed = currentContract.tokenConfigs[asset].feed;
+    // Tokens and configured feeds are deployed; with no code the real reads revert on the return decode, which the
+    // summaries do not model
+    require asset != NATIVE() => nativeCodesize[asset] > 0;
+    require direct == 0 && cfgAsset != 0 => nativeCodesize[feed] > 0;
     mathint maxStale = currentContract.tokenConfigs[asset].maxStalePeriod;
     mathint fd = decimalsG[feed];
     mathint answer = feedAnswerG[feed];

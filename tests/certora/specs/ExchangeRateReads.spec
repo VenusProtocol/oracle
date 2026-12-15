@@ -23,6 +23,7 @@ methods {
     function pendle.PT_ORACLE() external returns (address) envfree;
     function pendle.MARKET() external returns (address) envfree;
     function pendle.TWAP_DURATION() external returns (uint32) envfree;
+    function pendle.RATE_KIND() external returns (PendleOracle.RateKind) envfree;
     function pendle.UNDERLYING_DECIMALS() external returns (uint8) envfree;
     function erc4626.CORRELATED_TOKEN() external returns (address) envfree;
     function erc4626.ONE_CORRELATED_TOKEN() external returns (uint256) envfree;
@@ -53,9 +54,13 @@ rule oneJumpAmountRoundsDownUnderOneWeiSatisfy(env e) {
     satisfy amount > 0 && decimalsG[UNDERLYING_TOKEN()] == 18 && decimalsG[CORRELATED_TOKEN()] == 18;
 }
 
-/// Pendle amount `10 ** UNDERLYING_DECIMALS * rate / 1e18` rounds down, by under 1 wei, for either rate kind
+/// Pendle amount `10 ** UNDERLYING_DECIMALS * rate / 1e18` rounds down, by under 1 wei. The rate is the PT to SY rate
+/// for a PT_TO_SY oracle and the PT to asset rate for a PT_TO_ASSET one
 rule pendleAmountRoundsDownUnderOneWei(env e) {
-    mathint exact = 10^pendle.UNDERLYING_DECIMALS() * ptRateG[pendle.PT_ORACLE()][pendle.MARKET()][pendle.TWAP_DURATION()];
+    uint256 rate = pendle.RATE_KIND() == PendleOracle.RateKind.PT_TO_SY
+        ? ptToSyRateG[pendle.PT_ORACLE()][pendle.MARKET()][pendle.TWAP_DURATION()]
+        : ptToAssetRateG[pendle.PT_ORACLE()][pendle.MARKET()][pendle.TWAP_DURATION()];
+    mathint exact = 10^pendle.UNDERLYING_DECIMALS() * rate;
 
     uint256 amount = pendle.getUnderlyingAmount(e);
 

@@ -20,6 +20,7 @@ methods {
     function CORRELATED_TOKEN() external returns (address) envfree;
     function UNDERLYING_TOKEN() external returns (address) envfree;
     function RESILIENT_ORACLE() external returns (address) envfree;
+    function ACCESS_CONTROL_MANAGER() external returns (address) envfree;
 }
 
 definition SECONDS_PER_YEAR() returns mathint = 31536000;
@@ -90,8 +91,11 @@ rule getPriceRevertsForOtherAsset(env e, address asset) {
 }
 
 rule getPriceRevertsForOtherAssetSatisfy(env e, address asset) {
+    // The same call with the correlated token succeeds, so the revert comes from the asset
+    getPrice(e, CORRELATED_TOKEN());
+    require asset != CORRELATED_TOKEN(); // the case under test
     getPrice@withrevert(e, asset);
-    satisfy !lastReverted;
+    satisfy lastReverted;
 }
 
 /// With interval 0 the price is the uncapped rate times the underlying price over one correlated token
@@ -198,16 +202,20 @@ rule updateSnapshotSetsCappedRatePlusGap(env e) {
         && !updateAssetPriceCalledG;
 }
 
+/// A due update that stores a capped rate
 rule updateSnapshotSetsCappedRatePlusGapSatisfy(env e) {
+    bool due = snapshotInterval() != 0 && e.block.timestamp - snapshotTimestamp() >= to_mathint(snapshotInterval());
     mathint cap = getMaxAllowedExchangeRate(e);
     updateSnapshot(e);
-    satisfy snapshotTimestamp() == e.block.timestamp && rate() > cap;
+    satisfy due && rate() > cap;
 }
 
 /// `updateSnapshot` is permissionless: it reverts exactly with value sent, a snapshot time in the future, or, when
 /// due, an overflowing cap or new snapshot, a zero new snapshot or a reverting underlying price refresh. No condition
 /// depends on the caller. The exchange rate read is modelled as answering (RateSummaries).
 rule updateSnapshotRevertConditions(env e) {
+    // Both are deployed contracts; with no code the real calls revert, which the summaries do not model
+    require nativeCodesize[RESILIENT_ORACLE()] > 0 && nativeCodesize[CORRELATED_TOKEN()] > 0;
     mathint now = e.block.timestamp;
     mathint m = snapshotMaxExchangeRate();
     mathint g = growthRatePerSecond();
@@ -227,14 +235,18 @@ rule updateSnapshotRevertConditions(env e) {
         || (due && (capOverflows || next > max_uint256 || next == 0 || refreshReverts)));
 }
 
+/// A due update by a caller the ACM denies succeeds
 rule updateSnapshotRevertConditionsSatisfy(env e) {
+    bool due = snapshotInterval() != 0 && e.block.timestamp - snapshotTimestamp() >= to_mathint(snapshotInterval());
     updateSnapshot@withrevert(e);
-    satisfy !lastReverted && e.msg.sender != 0 && !aclAllowedG[e.msg.sender];
+    satisfy !lastReverted && due && e.msg.sender != 0 && !aclAllowedG[e.msg.sender];
 }
 
 /// `setSnapshot` reverts exactly with value sent, a caller the ACM denies, or, with a nonzero interval, a zero rate
 /// or a zero or future timestamp
 rule setSnapshotRevertConditions(env e, uint256 newMax, uint256 newTimestamp) {
+    // The constructor rejects a zero ACM
+    require ACCESS_CONTROL_MANAGER() != 0;
     bool active = snapshotInterval() != 0;
 
     setSnapshot@withrevert(e, newMax, newTimestamp);
