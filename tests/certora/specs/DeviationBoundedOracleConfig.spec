@@ -93,13 +93,16 @@ rule assetListNeverShrinks(env e, method f, calldataarg args, uint256 i) {
     assert i < len0 => assetAt(i) == entry0;
 }
 
-rule assetListNeverShrinksSatisfy(env e, IDeviationBoundedOracle.TokenConfigInput cfg) {
+/// The list grows while an entry already listed stays
+rule assetListNeverShrinksSatisfy(env e, IDeviationBoundedOracle.TokenConfigInput cfg, uint256 i) {
     uint256 len0 = allAssetsLength();
+    address entry0 = assetAt(i);
     setTokenConfig(e, cfg);
-    satisfy allAssetsLength() > len0;
+    satisfy allAssetsLength() > len0 && i < len0 && entry0 != 0 && assetAt(i) == entry0;
 }
 
-/// `setTokenConfig` runs once per asset, rejects VAI, and seeds both bounds at spot with protection off (:555 to :592)
+/// `setTokenConfig` runs once per asset, rejects VAI, seeds both bounds at spot with protection off, and stores every
+/// value it is given (:555 to :592)
 rule setTokenConfigInitializesOnce(env e, IDeviationBoundedOracle.TokenConfigInput cfg) {
     address a = cfg.asset;
     bool initialized0 = configAsset(a) != 0;
@@ -115,11 +118,44 @@ rule setTokenConfigInitializesOnce(env e, IDeviationBoundedOracle.TokenConfigInp
         to_mathint(minPriceOf(a)) == to_mathint(spot) && to_mathint(maxPriceOf(a)) == to_mathint(spot) &&
         !currentlyUsingProtectedPrice(a) && lastTriggeredAt(a) == 0
     );
+    assert !reverted => (
+        cooldownOf(a) == cfg.cooldownPeriod &&
+        to_mathint(triggerThresholdOf(a)) == to_mathint(cfg.triggerThreshold) &&
+        to_mathint(resetThresholdOf(a)) == to_mathint(cfg.resetThreshold) &&
+        isBoundedPricingEnabled(a) == cfg.enableBoundedPricing && cachingEnabled(a) == cfg.enableCaching
+    );
 }
 
 rule setTokenConfigInitializesOnceSatisfy(env e, IDeviationBoundedOracle.TokenConfigInput cfg) {
     setTokenConfig@withrevert(e, cfg);
     satisfy !lastReverted;
+}
+
+function storedMatches(IDeviationBoundedOracle.TokenConfigInput cfg) returns bool {
+    address a = cfg.asset;
+    return configAsset(a) == a
+        && cooldownOf(a) == cfg.cooldownPeriod
+        && to_mathint(triggerThresholdOf(a)) == to_mathint(cfg.triggerThreshold)
+        && to_mathint(resetThresholdOf(a)) == to_mathint(cfg.resetThreshold)
+        && isBoundedPricingEnabled(a) == cfg.enableBoundedPricing
+        && cachingEnabled(a) == cfg.enableCaching;
+}
+
+/// A `setTokenConfigs` call with two entries stores every value of both, and succeeds only for two different assets
+/// because each asset is set up once (:321 to :337)
+rule setTokenConfigsStoresEveryEntry(env e, IDeviationBoundedOracle.TokenConfigInput[] cfgs) {
+    require cfgs.length == 2; // two entries show that the loop reaches each one
+    setTokenConfigs(e, cfgs);
+    assert cfgs[0].asset != cfgs[1].asset;
+    assert storedMatches(cfgs[0]);
+    assert storedMatches(cfgs[1]);
+}
+
+rule setTokenConfigsStoresEveryEntrySatisfy(env e, IDeviationBoundedOracle.TokenConfigInput[] cfgs) {
+    require cfgs.length == 2;
+    setTokenConfigs(e, cfgs);
+    satisfy cfgs[0].triggerThreshold != cfgs[1].triggerThreshold
+        && cfgs[0].enableBoundedPricing != cfgs[1].enableBoundedPricing;
 }
 
 /// Turning bounded pricing off reverts while protection is on (:402)
@@ -129,15 +165,18 @@ rule disablingBoundedPricingRevertsWhileProtected(env e, address a) {
     assert protected0 => lastReverted;
 }
 
-rule disablingBoundedPricingRevertsWhileProtectedSatisfy(env e, address a) {
-    bool bounded0 = isBoundedPricingEnabled(a);
+/// The same caller turns bounding off for an unprotected asset, then reverts on a protected one
+rule disablingBoundedPricingRevertsWhileProtectedSatisfy(env e, address a, address unprotected) {
+    bool bounded0 = isBoundedPricingEnabled(unprotected);
+    setAssetBoundedPricingEnabled(e, unprotected, false);
+    bool protected0 = currentlyUsingProtectedPrice(a);
     setAssetBoundedPricingEnabled@withrevert(e, a, false);
-    satisfy bounded0 && !lastReverted && !isBoundedPricingEnabled(a);
+    satisfy lastReverted && bounded0 && protected0 && a != 0 && configAsset(a) == a;
 }
 
 /// Turning bounded pricing on resets both bounds to spot (:409 to :413)
 rule enablingBoundedPricingResetsWindowToSpot(env e, address a) {
-    require !isBoundedPricingEnabled(a); // the row covers turning it on from off
+    require !isBoundedPricingEnabled(a); // the rule is about turning it on from off
     uint256 spot = spotOf(a);
     setAssetBoundedPricingEnabled(e, a, true);
     assert to_mathint(minPriceOf(a)) == to_mathint(spot) && to_mathint(maxPriceOf(a)) == to_mathint(spot);
@@ -145,7 +184,7 @@ rule enablingBoundedPricingResetsWindowToSpot(env e, address a) {
 }
 
 rule enablingBoundedPricingResetsWindowToSpotSatisfy(env e, address a) {
-    require !isBoundedPricingEnabled(a); // the row covers turning it on from off
+    require !isBoundedPricingEnabled(a); // the rule is about turning it on from off
     uint128 min0 = minPriceOf(a);
     setAssetBoundedPricingEnabled(e, a, true);
     satisfy minPriceOf(a) != min0;

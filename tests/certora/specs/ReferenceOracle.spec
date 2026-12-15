@@ -6,7 +6,8 @@ using DeviationBoundedOracleHarness as boundedOracle;
 /*
  * `getPriceAssuming` is a state changing read for price monitoring. These rules show it writes only its own
  * transient price slots, never touches ResilientOracle or DeviationBoundedOracle storage, and changes no live price
- * while the ResilientOracle config does not route the asset to ReferenceOracle.
+ * while the ResilientOracle config does not route the asset to ReferenceOracle, directly or through a source that
+ * reads it.
  * Scene: ReferenceOracle and DeviationBoundedOracle are both linked to the real ResilientOracle.
  * The `externalPrices` loop is unrolled 3 times (`loop_iter`), so these rules hold for arrays of 3 items or fewer.
  */
@@ -167,7 +168,8 @@ rule getPriceAssumingWritesOnlyPriceSlotsSatisfy(env e, address asset, Reference
 
 /// While no ResilientOracle source for the read asset is ReferenceOracle, `getPriceAssuming` changes neither the
 /// ResilientOracle `getPrice` result nor the DeviationBoundedOracle view prices in the same transaction (revert
-/// status and value)
+/// status and value). Assumption: no live source reads ReferenceOracle indirectly either, as the `_Reference` Pendle
+/// oracles do. The summary gives every other source a price that does not depend on ReferenceOracle.
 rule getPriceAssumingLeavesLivePrices(
     env e,
     env eRead,

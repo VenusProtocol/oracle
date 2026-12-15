@@ -100,3 +100,14 @@ function requireValidConfig(address asset) {
     // triggerTimeClearedOutsideProtection
     require !currentlyUsingProtectedPrice(asset) => lastTriggeredAt(asset) == 0;
 }
+
+function requireLiveAcm() {
+    // `initialize` and `setAccessControlManager` reject a zero ACM, so a live proxy always has one
+    require accessControlManager() != 0;
+}
+
+function requireSpotSourceHasCode() {
+    // The ResilientOracle is deployed; with no code the real read reverts on the return decode, which the summary does
+    // not model
+    require nativeCodesize[RESILIENT_ORACLE()] > 0;
+}

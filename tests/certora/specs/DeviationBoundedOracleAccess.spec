@@ -26,6 +26,8 @@ definition isOwnerOnly(method f) returns bool =
 definition isAcceptOwnership(method f) returns bool =
     f.selector == sig:acceptOwnership().selector;
 
+definition isInitialize(method f) returns bool = f.selector == sig:initialize(address).selector;
+
 definition isRestricted(method f) returns bool = isAclGated(f) || isOwnerOnly(f) || isAcceptOwnership(f);
 
 /// Governance and keeper functions revert for a caller the ACM denies; owner functions revert for anyone but the
@@ -50,9 +52,10 @@ rule restrictedFunctionsRejectUnauthorizedCallersSatisfy(env e, method f, callda
 }
 
 /// A permissionless call can only widen the window toward spot, turn protection on, restart the cooldown and write
-/// the cache. Every other per-asset field and the asset list stay as they were.
+/// the cache. Every other per-asset field, the asset list, the owner, the pending owner and the ACM address stay as they
+/// were. `initialize` is filtered: it runs once on a fresh proxy and the constructor disables it on the implementation.
 rule permissionlessCallsOnlyWidenTriggerOrCache(env e, method f, calldataarg args, address a) filtered {
-    f -> !isRestricted(f)
+    f -> !isRestricted(f) && !isInitialize(f)
 } {
     requireValidConfig(a);
     // Block time fits in the 64 bit trigger time field
@@ -69,6 +72,9 @@ rule permissionlessCallsOnlyWidenTriggerOrCache(env e, method f, calldataarg arg
     uint128 trigger0 = triggerThresholdOf(a);
     uint128 reset0 = resetThresholdOf(a);
     uint256 len0 = allAssetsLength();
+    address owner0 = owner();
+    address pending0 = pendingOwner();
+    address acm0 = accessControlManager();
 
     f(e, args);
 
@@ -82,6 +88,7 @@ rule permissionlessCallsOnlyWidenTriggerOrCache(env e, method f, calldataarg arg
     assert configAsset(a) == asset0 && isBoundedPricingEnabled(a) == bounded0 && cachingEnabled(a) == caching0;
     assert cooldownOf(a) == cooldown0 && triggerThresholdOf(a) == trigger0 && resetThresholdOf(a) == reset0;
     assert allAssetsLength() == len0;
+    assert owner() == owner0 && pendingOwner() == pending0 && accessControlManager() == acm0;
 }
 
 rule permissionlessCallsOnlyWidenTriggerOrCacheSatisfy(env e, method f, calldataarg args, address a) filtered {

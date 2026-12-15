@@ -5,25 +5,26 @@ import "../helpers/DeviationBoundedOracleCommon.spec";
  * WAD is 10^18, the contract's EXP_SCALE.
  */
 
-/// Both trigger bounds round down. The pump side is exact: it fires exactly when spot > minPrice * (WAD + t) / WAD,
-/// because spot is an integer. The crash side fires when spot < maxPrice * (WAD - t) / WAD, at most 1 wei late.
-rule triggerBoundsRounding(uint256 spot, uint128 minP, uint128 maxP, uint256 t, bool pump) {
+/// Both trigger bounds round down. Checked for any spot: below, inside or above the window. The pump side is exact: it
+/// fires exactly when spot > minPrice * (WAD + t) / WAD, because spot is an integer. The crash side fires when
+/// spot < maxPrice * (WAD - t) / WAD, at most 1 wei late. The trigger fires in no other case.
+rule triggerBoundsRounding(uint256 spot, uint128 minP, uint128 maxP, uint256 t) {
     // Window and threshold as every initialized asset keeps them (initializedAssetConfigIsValid)
     require minP > 0 && minP <= maxP && t >= 5 * 10^16 && t <= 5 * 10^17;
     bool hit = exceedsDeviationThreshold(spot, minP, maxP, t);
     mathint pumpBoundWad = minP * (10^18 + t);
     mathint crashBoundWad = maxP * (10^18 - t);
 
-    if (pump) {
-        // Spot at or above the window max, so only the pump side can fire
-        require to_mathint(spot) >= to_mathint(maxP);
-        assert hit <=> spot * 10^18 > pumpBoundWad;
-    } else {
-        // Spot at or below the window min, so only the crash side can fire
-        require to_mathint(spot) <= to_mathint(minP);
-        assert hit => spot * 10^18 < crashBoundWad;
-        assert (spot + 1) * 10^18 <= crashBoundWad => hit;
-    }
+    assert spot * 10^18 > pumpBoundWad => hit;
+    assert (spot + 1) * 10^18 <= crashBoundWad => hit;
+    assert hit => spot * 10^18 > pumpBoundWad || spot * 10^18 < crashBoundWad;
+}
+
+/// The trigger can fire for a spot strictly inside the window
+rule triggerInsideWindowSatisfy(uint256 spot, uint128 minP, uint128 maxP, uint256 t) {
+    require minP > 0 && minP <= maxP && t >= 5 * 10^16 && t <= 5 * 10^17; // valid window and threshold
+    require to_mathint(spot) > to_mathint(minP) && to_mathint(spot) < to_mathint(maxP); // strictly inside
+    satisfy exceedsDeviationThreshold(spot, minP, maxP, t);
 }
 
 /// The crash side can fire 1 wei late: spot is below the exact bound but not below the rounded one

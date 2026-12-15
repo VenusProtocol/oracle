@@ -13,7 +13,7 @@ function checkWidenThenTrigger(env e, uint8 kind, address vToken, bool caching) 
     requireEmptyCache(asset);
     requireValidConfig(asset);
     requireLiveSpot(asset);
-    require isBoundedPricingEnabled(asset); // the row covers assets with bounding on
+    require isBoundedPricingEnabled(asset); // the rule is about assets with bounding on
     // Block time fits in the 64 bit trigger time field
     require e.block.timestamp <= max_uint64;
 

@@ -8,6 +8,7 @@ import "../helpers/DeviationBoundedOracleCommon.spec";
 /// `exitProtectionMode` succeeds exactly for an allowed caller, on an initialized asset with protection on, after the
 /// cooldown, while the window range ratio is below the reset threshold
 rule exitProtectionModeRevertConditions(env e, address asset) {
+    requireLiveAcm();
     requireValidConfig(asset);
     bool allowed = aclAllowedG[e.msg.sender];
     bool initialized = configAsset(asset) != 0;
@@ -48,7 +49,7 @@ rule exitProtectionModeKeepsWindowSatisfy(env e, address asset) {
 }
 
 /// The batch exit path ends protection only for an allowed caller and only after the cooldown. The batch can move
-/// the window before its exit item, so the range check is bound to the window at that item, not to the start state.
+/// the window before its exit item, so `singleItemBatchExitMatchesExit` checks the range on a batch of one item.
 /// Checked for batches of 3 items or fewer (loop_iter 3).
 rule batchExitRequiresKeeperAndCooldown(env e, IDeviationBoundedOracle.KeeperActionItem[] actions, address asset) {
     requireValidConfig(asset);
@@ -67,9 +68,40 @@ rule batchExitRequiresKeeperAndCooldownSatisfy(env e, IDeviationBoundedOracle.Ke
     satisfy protected0 && !currentlyUsingProtectedPrice(asset);
 }
 
+/// A batch with one exit item succeeds exactly when `exitProtectionMode` does from the same state, and turns protection
+/// off. With `exitProtectionModeRevertConditions` this covers the caller, cooldown and range checks of the batch path.
+rule singleItemBatchExitMatchesExit(env e, IDeviationBoundedOracle.KeeperActionItem[] actions, address asset) {
+    requireValidConfig(asset);
+    // One exit item for `asset`
+    require actions.length == 1;
+    require actions[0].asset == asset;
+    require actions[0].action == IDeviationBoundedOracle.KeeperAction.ExitProtectionMode;
+    storage init = lastStorage;
+
+    exitProtectionMode@withrevert(e, asset);
+    bool exitReverted = lastReverted;
+    syncPriceBoundsAndProtections@withrevert(e, actions) at init;
+    bool batchReverted = lastReverted;
+
+    assert batchReverted <=> exitReverted;
+    assert !batchReverted => !currentlyUsingProtectedPrice(asset) && lastTriggeredAt(asset) == 0;
+}
+
+rule singleItemBatchExitMatchesExitSatisfy(env e, IDeviationBoundedOracle.KeeperActionItem[] actions, address asset) {
+    requireValidConfig(asset);
+    // One exit item for `asset`, as in the main rule
+    require actions.length == 1;
+    require actions[0].asset == asset;
+    require actions[0].action == IDeviationBoundedOracle.KeeperAction.ExitProtectionMode;
+    syncPriceBoundsAndProtections@withrevert(e, actions);
+    satisfy !lastReverted;
+}
+
 /// `updateMinPrice` accepts exactly a nonzero value at most maxPrice and at most spot, from an allowed caller, on an
 /// initialized asset whose spot read succeeds
 rule updateMinPriceRevertConditions(env e, address asset, uint128 newMin) {
+    requireLiveAcm();
+    requireSpotSourceHasCode();
     requireValidConfig(asset);
     bool allowed = aclAllowedG[e.msg.sender];
     bool initialized = configAsset(asset) != 0;
@@ -90,7 +122,7 @@ rule updateMinPriceRevertConditionsSatisfy(env e, address asset, uint128 newMin)
     satisfy !lastReverted && newMin != min0;
 }
 
-/// A successful `updateMinPrice` sets only the min bound
+/// A successful `updateMinPrice` sets the min bound and leaves the max bound, protection flag and trigger time as they were
 rule updateMinPriceSetsOnlyMin(env e, address asset, uint128 newMin) {
     uint128 max0 = maxPriceOf(asset);
     bool protected0 = currentlyUsingProtectedPrice(asset);
@@ -109,6 +141,8 @@ rule updateMinPriceSetsOnlyMinSatisfy(env e, address asset, uint128 newMin) {
 /// `updateMaxPrice` accepts exactly a nonzero value at least minPrice and at least spot, from an allowed caller, on an
 /// initialized asset whose spot read succeeds
 rule updateMaxPriceRevertConditions(env e, address asset, uint128 newMax) {
+    requireLiveAcm();
+    requireSpotSourceHasCode();
     requireValidConfig(asset);
     bool allowed = aclAllowedG[e.msg.sender];
     bool initialized = configAsset(asset) != 0;
@@ -129,7 +163,7 @@ rule updateMaxPriceRevertConditionsSatisfy(env e, address asset, uint128 newMax)
     satisfy !lastReverted && newMax != max0;
 }
 
-/// A successful `updateMaxPrice` sets only the max bound
+/// A successful `updateMaxPrice` sets the max bound and leaves the min bound, protection flag and trigger time as they were
 rule updateMaxPriceSetsOnlyMax(env e, address asset, uint128 newMax) {
     uint128 min0 = minPriceOf(asset);
     bool protected0 = currentlyUsingProtectedPrice(asset);
@@ -147,6 +181,7 @@ rule updateMaxPriceSetsOnlyMaxSatisfy(env e, address asset, uint128 newMax) {
 
 /// `canExitProtection` is true exactly when `exitProtectionMode` succeeds for an allowed caller (:495 to :501, :631 to :649)
 rule canExitProtectionMatchesExit(env e, address asset) {
+    requireLiveAcm();
     requireValidConfig(asset);
     // The check is for an allowed caller, as the property states
     require aclAllowedG[e.msg.sender];

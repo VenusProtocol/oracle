@@ -193,9 +193,59 @@ rule spotWhenUnprotectedCachingOffSatisfy(env e, address vToken) {
     spotWhenUnprotectedUnprotectedReach(e, vToken, false);
 }
 
-/// In the same state, `getBoundedPricesView` returns what `getBoundedPrices` returns. The single getters return one
-/// half of the same internal pair (:188, :201, :213 read `_computeBoundedPrices`; :122, :137, :152 read
-/// `_updateAndGetBoundedPrices`), so the pair getters cover them.
+/// While protection is on after the call, whether it was on before or this call turned it on, collateral is exactly the
+/// stored min price and debt exactly the stored max price. Both are read after the call, once the window has widened
+/// to spot. In any protection state, the two single getters return the same values from the same start state.
+function checkProtectedPairIsWindow(env e, address vToken, bool caching) {
+    address asset = assetOf(vToken);
+    require cachingEnabled(asset) == caching; // selects the caching setting this instance covers
+    requireEmptyCache(asset);
+    requireValidConfig(asset);
+
+    storage init = lastStorage;
+    uint256 collateral;
+    uint256 debt;
+    collateral, debt = getBoundedPrices(e, vToken);
+    bool protected1 = currentlyUsingProtectedPrice(asset);
+    uint128 min1 = minPriceOf(asset);
+    uint128 max1 = maxPriceOf(asset);
+    uint256 collateralOnly = getBoundedCollateralPrice(e, vToken) at init;
+    uint256 debtOnly = getBoundedDebtPrice(e, vToken) at init;
+
+    assert protected1 => to_mathint(collateral) == to_mathint(min1) && to_mathint(debt) == to_mathint(max1);
+    assert collateralOnly == collateral && debtOnly == debt;
+}
+
+rule protectedPairIsWindowCachingOn(env e, address vToken) {
+    checkProtectedPairIsWindow(e, vToken, true);
+}
+
+rule protectedPairIsWindowCachingOff(env e, address vToken) {
+    checkProtectedPairIsWindow(e, vToken, false);
+}
+
+/// Protection on with spot strictly inside the window, where both prices differ from spot
+function protectedPairIsWindowReach(env e, address vToken, bool caching) {
+    address asset = assetOf(vToken);
+    require cachingEnabled(asset) == caching; // selects the caching setting this instance covers
+    requireEmptyCache(asset);
+    requireValidConfig(asset);
+    uint256 collateral;
+    uint256 debt;
+    collateral, debt = getBoundedPrices(e, vToken);
+    satisfy currentlyUsingProtectedPrice(asset) && collateral < spotOf(asset) && spotOf(asset) < debt;
+}
+
+rule protectedPairIsWindowCachingOnSatisfy(env e, address vToken) {
+    protectedPairIsWindowReach(e, vToken, true);
+}
+
+rule protectedPairIsWindowCachingOffSatisfy(env e, address vToken) {
+    protectedPairIsWindowReach(e, vToken, false);
+}
+
+/// In the same state, `getBoundedPricesView` returns what `getBoundedPrices` returns, and the two single view getters
+/// return the matching half. `checkProtectedPairIsWindow` shows the same for the two single state changing getters.
 function checkViewMatchesState(env e, address vToken, bool caching) {
     address asset = assetOf(vToken);
     require cachingEnabled(asset) == caching; // selects the caching setting this instance covers
@@ -206,11 +256,14 @@ function checkViewMatchesState(env e, address vToken, bool caching) {
     uint256 collateralView;
     uint256 debtView;
     collateralView, debtView = getBoundedPricesView(e, vToken);
+    uint256 collateralOnlyView = getBoundedCollateralPriceView(e, vToken);
+    uint256 debtOnlyView = getBoundedDebtPriceView(e, vToken);
     uint256 collateralState;
     uint256 debtState;
     collateralState, debtState = getBoundedPrices(e, vToken);
 
     assert collateralView == collateralState && debtView == debtState;
+    assert collateralOnlyView == collateralState && debtOnlyView == debtState;
 }
 
 function viewMatchesStateReach(env e, address vToken, bool caching) {
@@ -244,8 +297,8 @@ rule viewMatchesStateChangingCachingOffSatisfy(env e, address vToken) {
     viewMatchesStateReach(e, vToken, false);
 }
 
-/// With caching on and the cache filled by an earlier `updateProtectionState` in the same transaction, the view and
-/// the state changing pair getters both return the cached pair
+/// With caching on and the cache filled by an earlier `updateProtectionState` in the same transaction, the three view
+/// getters and the state changing pair getter all return the cached prices
 rule viewMatchesStateChangingWarmCache(env e1, env e2, address vToken) {
     address asset = assetOf(vToken);
     require cachingEnabled(asset); // the warm cache case exists only with caching on
@@ -260,11 +313,14 @@ rule viewMatchesStateChangingWarmCache(env e1, env e2, address vToken) {
     uint256 collateralView;
     uint256 debtView;
     collateralView, debtView = getBoundedPricesView(e2, vToken);
+    uint256 collateralOnlyView = getBoundedCollateralPriceView(e2, vToken);
+    uint256 debtOnlyView = getBoundedDebtPriceView(e2, vToken);
     uint256 collateralState;
     uint256 debtState;
     collateralState, debtState = getBoundedPrices(e2, vToken);
 
     assert collateralView == collateral && debtView == debt;
+    assert collateralOnlyView == collateral && debtOnlyView == debt;
     assert collateralState == collateral && debtState == debt;
 }
 
@@ -304,7 +360,10 @@ function callGetterWithRevert(env e, uint8 kind, address vToken) returns bool {
 rule boundedPriceGettersRevertExactly(env e, uint8 kind, address vToken) {
     address asset = assetOf(vToken);
     requireValidConfig(asset);
+    requireSpotSourceHasCode();
     bool plainVToken = vToken != nativeMarket() && vToken != vai();
+    // Listed vTokens are deployed; with no code the real `underlying()` read reverts, which the summary does not model
+    require plainVToken && vToken != 0 => nativeCodesize[vToken] > 0;
     bool underlyingReverts = plainVToken && underlyingRevertsG[vToken];
     bool cacheHit = cachingEnabled(asset) && cachedCollateralPrice(asset) != 0 && cachedDebtPrice(asset) != 0;
     bool spotReverts = sourceRevertsG[RESILIENT_ORACLE()][asset];
