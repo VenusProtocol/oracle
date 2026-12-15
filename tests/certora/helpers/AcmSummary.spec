@@ -6,7 +6,7 @@
  * caller the ACM denies is rejected. The ACM itself is trusted (shared governance assumption).
  * The summary answers even when `accessControlManager` is 0, where the real call reverts on the return decode;
  * `initialize` and `setAccessControlManager` reject a zero ACM, so rules that state exactly when a call reverts
- * require a nonzero ACM.
+ * require a nonzero ACM. The ACM is taken to be a deployed contract.
  */
 
 methods {

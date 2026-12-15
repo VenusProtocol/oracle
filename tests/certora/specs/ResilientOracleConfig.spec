@@ -4,8 +4,8 @@ import "../helpers/SourceSummaries.spec";
 /*
  * Shape of every stored ResilientOracle token config.
  * A config exists when its stored `asset` is nonzero (the check `checkTokenConfigExistence` uses).
- * The token config setters are filtered: the prover cannot copy their `bool[3]` from memory to storage, so it finds
- * no successful call to check. The invariant covers `setOracle` and `enableOracle`.
+ * `setTokenConfigFlat` is filtered: it exists only in the harness and calls `setTokenConfig`, which is checked.
+ * The conf uses `loop_iter` 30, see ResilientOracleTokenConfig.spec.
  */
 
 methods {
@@ -24,9 +24,13 @@ function storedMain(address a) returns address {
 invariant configKeyedByAssetWithMainOracle(address a)
     configAsset(a) == 0 || (configAsset(a) == a && storedMain(a) != 0)
     filtered {
-        f -> f.selector != sig:setTokenConfig(ResilientOracle.TokenConfig).selector
-            && f.selector != sig:setTokenConfigs(ResilientOracle.TokenConfig[]).selector
-            && f.selector != sig:setTokenConfigFlat(address, address, address, address, bool, bool, bool, bool).selector
+        f -> f.selector != sig:setTokenConfigFlat(address, address, address, address, bool, bool, bool, bool).selector
+    }
+    {
+        // Two entries show that the loop keeps the shape for each one. Longer lists repeat the same step.
+        preserved setTokenConfigs(ResilientOracle.TokenConfig[] cfgs) with (env e) {
+            require cfgs.length == 2;
+        }
     }
 
 rule configKeyedByAssetWithMainOracleSatisfy(env e, address a, address oracle) {

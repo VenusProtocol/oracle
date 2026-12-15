@@ -62,31 +62,34 @@ function pivotAndFallbackHaveCode(address asset) returns bool {
 }
 
 /// The cache slot of an asset changes only through an updater, only from empty, only with caching on for that
-/// asset, and only to a nonzero price. With caching off nothing is cached (ResilientOracle.sol:343, :353). The token
-/// config setters are filtered: the prover cannot copy their `bool[3]` from memory to storage, so it finds no successful
-/// call to check.
+/// asset, and only to a nonzero price. With caching off nothing is cached (ResilientOracle.sol:343, :353). `setTokenConfigFlat`
+/// is filtered: it exists only in the harness and calls `setTokenConfig`, which is checked. The conf uses `loop_iter` 30,
+/// see ResilientOracleTokenConfig.spec.
 rule cacheWrittenOnlyByUpdaterWithCachingOn(env e0, env e, method f, calldataarg args, address a, address b, bool warm) filtered {
     f -> !f.isView && f.contract == currentContract
-        && f.selector != sig:setTokenConfig(ResilientOracle.TokenConfig).selector
-        && f.selector != sig:setTokenConfigs(ResilientOracle.TokenConfig[]).selector
         && f.selector != sig:setTokenConfigFlat(address, address, address, address, bool, bool, bool, bool).selector
 } {
     // Optionally fill some cache slot first, so overwrites of a warm slot are covered
     if (warm) {
-        updateAssetPrice(e0, b);
+        updateAssetPrice@withrevert(e0, b);
     }
     uint256 cache0 = cachedPrice(a);
     bool caching0 = configCachingEnabled(a);
 
-    f(e, args);
+    // `@withrevert` keeps the updater calls whose snapshot reverts and is caught (see the header)
+    f@withrevert(e, args);
 
     uint256 cache1 = cachedPrice(a);
     assert cache1 != cache0 => isUpdater(f) && caching0 && cache0 == 0 && cache1 != 0;
 }
 
+/// The cache is filled from empty on a call whose snapshot reverts and is caught
 rule cacheWrittenOnlyByUpdaterWithCachingOnSatisfy(env e, address a) {
-    updateAssetPrice(e, a);
-    satisfy cachedPrice(a) != 0;
+    address main; bool mainEnabled;
+    main, mainEnabled = getOracle(a, ResilientOracle.OracleRole.MAIN);
+    uint256 cache0 = cachedPrice(a);
+    updateAssetPrice@withrevert(e, a);
+    satisfy !lastReverted && cache0 == 0 && cachedPrice(a) != 0 && mainEnabled && main != 0 && snapshotRevertsG[main];
 }
 
 /// With caching on, after `updateAssetPrice` later `getPrice` calls in the transaction return the cached price,
@@ -212,12 +215,14 @@ rule updatePriceRevertsOnlyWhenPricingRevertsSatisfy(env e, address vToken) {
     satisfy !lastReverted && paused() && !aclAllowedG[e.msg.sender];
 }
 
-/// An updater calls `updateSnapshot` once on the main oracle when it is set and enabled and nothing is cached yet,
-/// and on no other address (ResilientOracle.sol:343 to :351)
+/// An updater itself calls `updateSnapshot` once on the asset's main oracle when it is set and enabled and nothing is
+/// cached yet, and on no other address (ResilientOracle.sol:343 to :351). On chain, a correlated main oracle then calls
+/// `updateAssetPrice` for its underlying asset, which can update that asset's main oracle in turn; the summary stands
+/// for that nested call.
 rule updaterCallsSnapshotOnlyWhenMainEnabledAndNotCached(env e0, env e, address asset, address o, bool warm, bool viaVToken, address vToken) {
     // Optionally fill the cache first, so the cached case is covered
     if (warm) {
-        updateAssetPrice(e0, asset);
+        updateAssetPrice@withrevert(e0, asset);
     }
     address target = viaVToken ? assetOf(vToken) : asset;
     address main; bool mainEnabled;

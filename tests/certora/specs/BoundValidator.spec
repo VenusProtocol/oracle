@@ -25,6 +25,43 @@ rule boundConfigWellFormedSatisfy(env e, BoundValidator.ValidateConfig cfg) {
     satisfy cfgAsset(cfg.asset) == cfg.asset && cfgUpper(cfg.asset) != 0;
 }
 
+/// A successful `setValidateConfig` stores the asset and both bounds exactly as given (BoundValidator.sol:77)
+rule setValidateConfigStoresEveryField(env e, BoundValidator.ValidateConfig cfg) {
+    setValidateConfig(e, cfg);
+
+    assert cfgAsset(cfg.asset) == cfg.asset;
+    assert cfgUpper(cfg.asset) == cfg.upperBoundRatio;
+    assert cfgLower(cfg.asset) == cfg.lowerBoundRatio;
+}
+
+/// Replaces both bounds of an asset that already has a config
+rule setValidateConfigStoresEveryFieldSatisfy(env e, BoundValidator.ValidateConfig cfg) {
+    uint256 upper0 = cfgUpper(cfg.asset);
+    uint256 lower0 = cfgLower(cfg.asset);
+    setValidateConfig(e, cfg);
+    satisfy 0 < lower0 && lower0 < upper0 && cfgUpper(cfg.asset) != upper0 && cfgLower(cfg.asset) != lower0;
+}
+
+function storedMatches(BoundValidator.ValidateConfig cfg) returns bool {
+    return cfgAsset(cfg.asset) == cfg.asset
+        && cfgUpper(cfg.asset) == cfg.upperBoundRatio
+        && cfgLower(cfg.asset) == cfg.lowerBoundRatio;
+}
+
+/// A `setValidateConfigs` call with two entries stores both in full. If both name the same asset, the second one stays
+rule setValidateConfigsStoresEveryEntry(env e, BoundValidator.ValidateConfig[] cfgs) {
+    require cfgs.length == 2; // two entries show that the loop reaches each one and that order matters
+    setValidateConfigs(e, cfgs);
+    assert storedMatches(cfgs[1]);
+    assert cfgs[0].asset != cfgs[1].asset => storedMatches(cfgs[0]);
+}
+
+rule setValidateConfigsStoresEveryEntrySatisfy(env e, BoundValidator.ValidateConfig[] cfgs) {
+    require cfgs.length == 2;
+    setValidateConfigs(e, cfgs);
+    satisfy cfgs[0].asset != cfgs[1].asset && cfgs[0].upperBoundRatio != cfgs[1].upperBoundRatio;
+}
+
 /// Reverts exactly on a missing config, a zero anchor, or an overflow of anchorPrice * 1e18 (only computed for a
 /// nonzero reported price), and returns false on a zero reported price (BoundValidator.sol:88 to :113)
 rule validatePriceRevertsExactlyAndZeroReportedIsFalse(env e, address asset, uint256 reported, uint256 anchor) {
@@ -39,7 +76,7 @@ rule validatePriceRevertsExactlyAndZeroReportedIsFalse(env e, address asset, uin
 
 rule validatePriceRevertsExactlySatisfy(env e, address asset, uint256 reported, uint256 anchor) {
     bool ok = validatePriceWithAnchorPrice@withrevert(e, asset, reported, anchor);
-    satisfy !lastReverted && ok;
+    satisfy !lastReverted && reported == 0 && !ok;
 }
 
 definition isInitialize(method f) returns bool = f.selector == sig:initialize(address).selector;

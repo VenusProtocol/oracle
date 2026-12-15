@@ -208,7 +208,8 @@ rule getUnderlyingPriceFollowsSourceSelectionSatisfy(env e, address vToken) {
 /// `getPrice` returns a nonzero price or reverts, and always reverts while paused, cached or not (ResilientOracle.sol:293, :365)
 rule getPriceNonzeroAndRevertsWhenPaused(env e0, env e, address asset, bool warm) {
     if (warm) {
-        updateAssetPrice(e0, asset);
+        // `@withrevert` keeps the updates whose snapshot reverts and is caught
+        updateAssetPrice@withrevert(e0, asset);
     }
     uint256 price = getPrice@withrevert(e, asset);
     bool reverted = lastReverted;
@@ -226,7 +227,8 @@ rule getPriceNonzeroAndRevertsWhenPausedSatisfy(env e0, env e, address asset) {
 /// (ResilientOracle.sol:279, :365)
 rule getUnderlyingPriceNonzeroAndRevertsWhenPaused(env e0, env e, address vToken, bool warm) {
     if (warm) {
-        updatePrice(e0, vToken);
+        // `@withrevert` keeps the updates whose snapshot reverts and is caught
+        updatePrice@withrevert(e0, vToken);
     }
     uint256 price = getUnderlyingPrice@withrevert(e, vToken);
     bool reverted = lastReverted;
@@ -253,13 +255,18 @@ rule missingBoundConfigWithNonzeroPivotReverts(env e, address asset) {
     assert noConfig && pivotPrice != 0 => lastReverted;
 }
 
-rule missingBoundConfigWithNonzeroPivotRevertsSatisfy(env e, address asset) {
-    // Transient storage is zero at the start of every transaction, so the first read takes the uncached path
-    require cachedPrice(asset) == 0;
+/// A read that succeeds for a configured asset reverts for one with a nonzero pivot, a nonzero main and no config
+rule missingBoundConfigWithNonzeroPivotRevertsSatisfy(env e, address asset, address configured) {
+    // Transient storage is zero at the start of every transaction, so both reads take the uncached path
+    require cachedPrice(asset) == 0 && cachedPrice(configured) == 0;
     address pivot; bool pivotEnabled;
     pivot, pivotEnabled = getOracle(asset, ResilientOracle.OracleRole.PIVOT);
+    address main; bool mainEnabled;
+    main, mainEnabled = getOracle(asset, ResilientOracle.OracleRole.MAIN);
+    getPrice(e, configured);
     getPrice@withrevert(e, asset);
-    satisfy !lastReverted && sourceAnswer(pivot, pivotEnabled, asset) != 0;
+    satisfy lastReverted && bv.validateConfigs[asset].upperBoundRatio == 0 &&
+        sourceAnswer(pivot, pivotEnabled, asset) != 0 && sourceAnswer(main, mainEnabled, asset) != 0;
 }
 
 /// A reverting main source is caught: with a nonzero pivot and a fallback within its bounds, `getPrice` returns the
@@ -306,7 +313,9 @@ rule revertingUnderlyingIsNotCaught(env e, address vToken) {
     assert reverts => lastReverted;
 }
 
-rule revertingUnderlyingIsNotCaughtSatisfy(env e, address vToken) {
+/// A read that succeeds for one vToken reverts for another whose `underlying()` reverts
+rule revertingUnderlyingIsNotCaughtSatisfy(env e, address vToken, address working) {
+    getUnderlyingPrice(e, working);
     getUnderlyingPrice@withrevert(e, vToken);
-    satisfy !lastReverted && vToken != nativeMarket() && vToken != vai();
+    satisfy lastReverted && vToken != 0 && vToken != nativeMarket() && vToken != vai() && underlyingRevertsG[vToken];
 }

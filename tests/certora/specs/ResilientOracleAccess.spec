@@ -19,20 +19,21 @@ methods {
 
 definition isInitialize(method f) returns bool = f.selector == sig:initialize(address).selector;
 
-definition isTokenConfigSetter(method f) returns bool =
-    f.selector == sig:setTokenConfig(ResilientOracle.TokenConfig).selector
-    || f.selector == sig:setTokenConfigs(ResilientOracle.TokenConfig[]).selector
-    || f.selector == sig:setTokenConfigFlat(address, address, address, address, bool, bool, bool, bool).selector;
+definition isBatchSetter(method f) returns bool =
+    f.selector == sig:setTokenConfigs(ResilientOracle.TokenConfig[]).selector;
+
+definition isHarnessSetter(method f) returns bool =
+    f.selector == sig:setTokenConfigFlat(address, address, address, address, bool, bool, bool, bool).selector;
 
 /// Configs, oracles, enable flags, the caching flag and the pause state change only for an ACM allowed caller; the
 /// ACM changes only by the owner; ownership moves only by the owner or the pending owner. `initialize` is filtered:
-/// it runs once on a fresh proxy and the constructor disables it on the implementation. The token config setters are
-/// filtered: the prover cannot copy their `bool[3]` from memory to storage, so it finds no successful call to check.
-/// `setTokenConfigRevertsForDeniedCaller` covers them.
+/// it runs once on a fresh proxy and the constructor disables it on the implementation. `setTokenConfigFlat` exists
+/// only in the harness and calls `setTokenConfig`. `setTokenConfigs` has its own rule below. The conf uses `loop_iter` 30, see ResilientOracleTokenConfig.spec.
 rule resilientOracleStateChangesOnlyByAuthorizedCaller(
     env e, method f, calldataarg args, address a, ResilientOracle.OracleRole role
 ) filtered {
-    f -> !f.isView && f.contract == currentContract && !isInitialize(f) && !isTokenConfigSetter(f)
+    f -> !f.isView && f.contract == currentContract && !isInitialize(f) && !isHarnessSetter(f)
+        && !isBatchSetter(f)
 } {
     address sender = e.msg.sender;
     bool acl = aclAllowedG[sender];
@@ -46,7 +47,8 @@ rule resilientOracleStateChangesOnlyByAuthorizedCaller(
     oracle0, enabled0 = getOracle(a, role);
     bool caching0 = configCachingEnabled(a);
 
-    f(e, args);
+    // `@withrevert` keeps the updater calls whose snapshot reverts and is caught
+    f@withrevert(e, args);
 
     address oracle1;
     bool enabled1;
@@ -61,6 +63,29 @@ rule resilientOracleStateChangesOnlyByAuthorizedCaller(
     assert pendingOwner() != pending0 => sender == owner0 || sender == pending0;
     // `acceptOwnership` by the pending owner or `renounceOwnership` by the owner
     assert owner() != owner0 => sender == owner0 || sender == pending0;
+}
+
+/// A `setTokenConfigs` call with two entries succeeds only for an ACM allowed caller, and it moves neither the
+/// ownership, the ACM nor the pause state
+rule setTokenConfigsOnlyByAllowedCaller(env e, ResilientOracle.TokenConfig[] cfgs) {
+    require cfgs.length == 2;
+    bool acl = aclAllowedG[e.msg.sender];
+    address owner0 = owner();
+    address pending0 = pendingOwner();
+    address acm0 = accessControlManager();
+    bool paused0 = paused();
+
+    setTokenConfigs(e, cfgs);
+
+    assert acl;
+    assert owner() == owner0 && pendingOwner() == pending0;
+    assert accessControlManager() == acm0 && paused() == paused0;
+}
+
+rule setTokenConfigsOnlyByAllowedCallerSatisfy(env e, ResilientOracle.TokenConfig[] cfgs) {
+    require cfgs.length == 2;
+    setTokenConfigs(e, cfgs);
+    satisfy cfgs[0].asset != cfgs[1].asset;
 }
 
 rule resilientOracleStateChangesSatisfy(env e) {
@@ -101,23 +126,4 @@ rule enableOracleRevertsExactly(env e, address asset, ResilientOracle.OracleRole
 rule enableOracleRevertsExactlySatisfy(env e, address asset, ResilientOracle.OracleRole role, bool enable) {
     enableOracle@withrevert(e, asset, role, enable);
     satisfy !lastReverted;
-}
-
-/// `setTokenConfig` reverts for a caller the ACM denies (ResilientOracle.sol:311)
-rule setTokenConfigRevertsForDeniedCaller(
-    env e, address asset, address main, address pivot, address fb, bool mainOn, bool pivotOn, bool fbOn, bool caching
-) {
-    bool acl = aclAllowedG[e.msg.sender];
-    setTokenConfigFlat@withrevert(e, asset, main, pivot, fb, mainOn, pivotOn, fbOn, caching);
-    assert !acl => lastReverted;
-}
-
-rule setTokenConfigRevertsForDeniedCallerSatisfy(
-    env e, address asset, address main, address pivot, address fb, bool mainOn, bool pivotOn, bool fbOn, bool caching
-) {
-    // Witness for the denied caller case, past the zero address checks
-    require asset != 0 && main != 0;
-    require !aclAllowedG[e.msg.sender];
-    setTokenConfigFlat@withrevert(e, asset, main, pivot, fb, mainOn, pivotOn, fbOn, caching);
-    satisfy lastReverted;
 }
