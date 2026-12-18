@@ -337,11 +337,12 @@ rule viewMatchesStateChangingWarmCacheSatisfy(env e1, env e2, address vToken) {
     satisfy collateralView != 0 && collateralView < debtView;
 }
 
-/// Reverts of `getBoundedPrices` and the three view getters (:152, :188 to :215). With caching on and both cached
-/// prices nonzero, they return the cache. Otherwise they revert exactly when the call carries value, vToken is zero, a
-/// plain vToken's `underlying()` reverts, the spot read reverts, or bounding is on and spot exceeds uint128.
+/// Reverts of the three state changing getters and the three view getters (:122 to :154, :188 to :215). With caching on
+/// and both cached prices nonzero, they return the cache. Otherwise they revert exactly when the call carries value,
+/// vToken is zero, a plain vToken's `underlying()` reverts, the spot read reverts, or bounding is on and spot exceeds
+/// uint128.
 /// `kind` picks the getter: 0 `getBoundedPrices`, 1 `getBoundedPricesView`, 2 `getBoundedCollateralPriceView`,
-/// 3 `getBoundedDebtPriceView`.
+/// 3 `getBoundedCollateralPrice`, 4 `getBoundedDebtPrice`, any other value `getBoundedDebtPriceView`.
 function callGetterWithRevert(env e, uint8 kind, address vToken) returns bool {
     if (kind == 0) {
         getBoundedPrices@withrevert(e, vToken);
@@ -351,6 +352,12 @@ function callGetterWithRevert(env e, uint8 kind, address vToken) returns bool {
         return lastReverted;
     } else if (kind == 2) {
         getBoundedCollateralPriceView@withrevert(e, vToken);
+        return lastReverted;
+    } else if (kind == 3) {
+        getBoundedCollateralPrice@withrevert(e, vToken);
+        return lastReverted;
+    } else if (kind == 4) {
+        getBoundedDebtPrice@withrevert(e, vToken);
         return lastReverted;
     }
     getBoundedDebtPriceView@withrevert(e, vToken);
