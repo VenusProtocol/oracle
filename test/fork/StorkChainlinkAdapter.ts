@@ -20,6 +20,7 @@ const MAX_STALE_PERIOD = 3900;
 
 const STORK_ABI = [
   "function getTemporalNumericValueV1(bytes32 id) view returns (tuple(uint64 timestampNs, int192 quantizedValue))",
+  "function getTemporalNumericValueUnsafeV1(bytes32 id) view returns (tuple(uint64 timestampNs, int192 quantizedValue))",
   "function validTimePeriodSeconds() view returns (uint256)",
   "error NotFound()",
   "error StaleValue()",
@@ -71,25 +72,29 @@ if (FORK && FORKED_NETWORK === "bscmainnet") {
           await snapshot.restore();
         });
 
-        // Margins of 100s keep the checks clear of the exact block time the call runs at.
-        it("keeps pricing until the value reaches Stork's 1-hour limit", async () => {
+        // Margins of 100s keep the checks clear of the exact block time the call runs at. At 3,700s Stork's own check
+        // already rejects the value, which is the window before each hourly push that this adapter rides through.
+        it("keeps pricing past Stork's 1-hour limit, until maxStalePeriod", async () => {
           expect(await stork.validTimePeriodSeconds()).to.equal(STORK_VALID_TIME_PERIOD);
-          await time.increaseTo(storkUpdatedAt + STORK_VALID_TIME_PERIOD - 100);
+          await time.increaseTo(storkUpdatedAt + STORK_VALID_TIME_PERIOD + 100);
+          await expect(stork.getTemporalNumericValueV1(SUSN_FEED_ID)).to.be.revertedWithCustomError(
+            stork,
+            "StaleValue",
+          );
 
-          const value = await stork.getTemporalNumericValueV1(SUSN_FEED_ID);
+          const value = await stork.getTemporalNumericValueUnsafeV1(SUSN_FEED_ID);
           expect(await chainlinkOracle.getPrice(SUSN)).to.equal(value.quantizedValue);
         });
 
-        // maxStalePeriod is 3,900s, so at 3,700s this is Stork's limit firing, not the ChainlinkOracle's.
-        it("stops pricing once the value is older than Stork's 1-hour limit", async () => {
-          await time.increaseTo(storkUpdatedAt + STORK_VALID_TIME_PERIOD + 100);
-          await expect(chainlinkOracle.getPrice(SUSN)).to.be.revertedWithCustomError(stork, "StaleValue");
+        it("stops pricing once the value is older than maxStalePeriod", async () => {
+          await time.increaseTo(storkUpdatedAt + MAX_STALE_PERIOD + 100);
+          await expect(chainlinkOracle.getPrice(SUSN)).to.be.revertedWith("chainlink price expired");
         });
 
-        it("cannot be deployed while the value is older than Stork's 1-hour limit", async () => {
+        it("can be deployed while the value is older than Stork's 1-hour limit", async () => {
           await time.increaseTo(storkUpdatedAt + STORK_VALID_TIME_PERIOD + 100);
           const factory = await ethers.getContractFactory("StorkChainlinkAdapter");
-          await expect(factory.deploy(STORK, SUSN_FEED_ID)).to.be.revertedWithCustomError(stork, "StaleValue");
+          await factory.deploy(STORK, SUSN_FEED_ID);
         });
       });
 

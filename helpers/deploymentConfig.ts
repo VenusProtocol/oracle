@@ -266,7 +266,7 @@ export const ADDRESSES: PreconfiguredAddresses = {
     VAIAddress: ethers.constants.AddressZero,
     acm: arbitrumoneGovernanceDeployments.contracts.AccessControlManager.address,
     timelock: arbitrumoneGovernanceDeployments.contracts.NormalTimelock.address,
-    devMultisig: "0xdE493Eb75d2c5834b17134620399024D8Ac87a02",
+    devMultisig: "TBC",
     wstETH: "0x5979D7b546E38E414F7E9822514be443A4800529",
     weETH: "0x35751007a407ca6FEFfE80b3cB397736D2cf4dbe",
     WETH: "0x82af49447d8a07e3bd95bd0d56f35241523fbab1",
